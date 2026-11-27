@@ -8,3 +8,4 @@ wrangler.jsonc
 .DS_Store
 .agents/
 release/*.zip
+tests/.build/

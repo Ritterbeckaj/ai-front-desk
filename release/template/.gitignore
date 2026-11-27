@@ -6,3 +6,5 @@ wrangler.jsonc
 *.token
 *.pem
 .DS_Store
+.agents/
+release/*.zip

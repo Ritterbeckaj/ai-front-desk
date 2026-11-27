@@ -27,6 +27,27 @@
     }
   ],
 
+  // Async SMS and calendar side effects. Create once with:
+  // npx wrangler queues create front-desk-notifications
+  // npx wrangler queues create front-desk-notifications-dlq
+  "queues": {
+    "producers": [
+      { "binding": "NOTIFICATIONS", "queue": "front-desk-notifications" }
+    ],
+    "consumers": [
+      {
+        "queue": "front-desk-notifications",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "front-desk-notifications-dlq"
+      }
+    ]
+  },
+
+  // Expire unpaid Stripe holds after 30 minutes.
+  "triggers": { "crons": ["*/5 * * * *"] },
+
   "durable_objects": {
     "bindings": [
       {
@@ -47,12 +68,15 @@
   "vars": {
     "BUSINESS_NAME": "Northside Dental",
     "BUSINESS_CITY": "Austin, TX",
+    "BUSINESS_TIMEZONE": "America/Chicago",
     "BUSINESS_HOURS": "Mon-Fri 09:00-17:00; Sat 09:00-13:00",
     "BUSINESS_SERVICES": "cleaning, checkup, whitening, emergency repair",
     "BUSINESS_FAQ": "We are at 12 Main Street. Parking is free. Most insurance plans accepted. Emergency calls are answered 24/7.",
     "SLOT_MINUTES": "30",
     "MODEL_ID": "@cf/zai-org/glm-4.7-flash",
-    "GATEWAY_ID": "default"
+    "GATEWAY_ID": "default",
+    "PUBLIC_BASE_URL": "https://REPLACE_WITH_YOUR_WORKER_SUBDOMAIN.workers.dev",
+    "PAYMENT_CURRENCY": "usd"
   }
 
   // Set a real secret with: npx wrangler secret put ADMIN_TOKEN

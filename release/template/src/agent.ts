@@ -41,7 +41,7 @@ export class FrontDeskAgent extends VoiceAgent<Env> {
     // and metadata we can slice by channel/customer.
     const ai = createAI({
       binding: this.env.AI,
-      id: this.env.GATEWAY_ID || "front-desk",
+      id: this.env.GATEWAY_ID || "default",
       metadata: { app: "ai-front-desk", channel: "voice" },
     });
 

@@ -21,6 +21,7 @@
     th { color: #9aa7b8; font-weight: 600; }
     .err { color: #f87171; }
     .empty { color: #7f8da0; }
+    pre { margin: 0; white-space: pre-wrap; font-size: .8rem; color: #b8c4d4; }
     a { color: #7dd3fc; }
   </style>
 </head>
@@ -38,6 +39,10 @@
   </section>
 
   <section class="panel"><h2>Bookings</h2><div id="bookings" class="empty">No data loaded</div></section>
+  <section class="panel"><h2>Capacity</h2><div id="capacity" class="empty">No data loaded</div></section>
+  <section class="panel"><h2>Integrations</h2><div id="integrations" class="empty">No data loaded</div></section>
+  <section class="panel"><h2>Payments</h2><div id="payments" class="empty">No data loaded</div></section>
+  <section class="panel"><h2>SMS messages</h2><div id="messages" class="empty">No data loaded</div></section>
   <section class="panel"><h2>Callback requests</h2><div id="escalations" class="empty">No data loaded</div></section>
   <section class="panel"><h2>Recent turns</h2><div id="turns" class="empty">No data loaded</div></section>
 
@@ -66,13 +71,25 @@
   $("load").addEventListener("click", async () => {
     $("err").textContent = "";
     try {
-      const [b, e, t] = await Promise.all([
+      const [b, e, t, c, i, p, m] = await Promise.all([
         get("/api/bookings"),
         get("/api/escalations"),
         get("/api/turns?limit=100"),
+        get("/api/capacity"),
+        get("/api/integrations"),
+        get("/api/payments"),
+        get("/api/messages"),
       ]);
       $("bookings").className = "";
-      $("bookings").innerHTML = table(b.bookings || [], [["created_at","Created"],["customer_name","Customer"],["phone","Phone"],["service","Service"],["starts_at","Starts (UTC)"],["status","Status"]]);
+      $("bookings").innerHTML = table(b.bookings || [], [["local_date","Local date"],["local_time","Local time"],["customer_name","Customer"],["phone","Phone"],["service","Service"],["staff_id","Staff"],["status","Status"],["payment_status","Payment"]]);
+      $("capacity").className = "";
+      $("capacity").innerHTML = `<pre>${esc(JSON.stringify(c, null, 2))}</pre>`;
+      $("integrations").className = "";
+      $("integrations").innerHTML = `<pre>${esc(JSON.stringify(i, null, 2))}</pre>`;
+      $("payments").className = "";
+      $("payments").innerHTML = table(p.payments || [], [["created_at","Created"],["provider","Provider"],["amount_cents","Cents"],["currency","Currency"],["status","Status"]]);
+      $("messages").className = "";
+      $("messages").innerHTML = table(m.messages || [], [["created_at","Created"],["phone","Phone"],["direction","Direction"],["status","Status"],["body","Body"]]);
       $("escalations").className = "";
       $("escalations").innerHTML = table(e.escalations || [], [["created_at","Created"],["reason","Reason"],["phone","Phone"],["status","Status"]]);
       $("turns").className = "";

@@ -1,67 +1,9 @@
 import { tool } from "ai";
 import { z } from "zod";
+import { computeAvailability, readCapacity } from "./availability";
+import { reserveAppointment } from "./booking";
 import { businessInfo } from "./config";
 import type { Env } from "./types";
-
-const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const DAY_INDEX: Record<string, number> = {
-  SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6,
-};
-
-function toMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + m;
-}
-
-function toHHMM(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
-
-/** Parse ranges like "Mon-Fri 09:00-17:00; Sat 09:00-13:00" for a UTC date. */
-export function hourRangesForDate(hours: string, dateISO: string): Array<[number, number]> {
-  const day = new Date(`${dateISO}T00:00:00Z`).getUTCDay();
-  const ranges: Array<[number, number]> = [];
-
-  for (const part of hours.split(";")) {
-    const match = part.trim().match(/^([A-Za-z]{3})(?:-([A-Za-z]{3}))?\s+(\d{2}:\d{2})-(\d{2}:\d{2})$/);
-    if (!match) continue;
-    const from = DAY_INDEX[match[1].toUpperCase()];
-    const to = DAY_INDEX[(match[2] || match[1]).toUpperCase()];
-    if (from === undefined || to === undefined) continue;
-
-    const active = from <= to ? day >= from && day <= to : day >= from || day <= to;
-    if (active) ranges.push([toMinutes(match[3]), toMinutes(match[4])]);
-  }
-  return ranges;
-}
-
-/** All not-yet-passed, unbooked slots for a YYYY-MM-DD date, in UTC. */
-export async function availableSlots(env: Env, dateISO: string): Promise<string[]> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateISO)) return [];
-
-  const step = Math.max(10, Number(env.SLOT_MINUTES) || 30);
-  const ranges = hourRangesForDate(env.BUSINESS_HOURS || "", dateISO);
-  const slots: string[] = [];
-  const now = Date.now();
-
-  for (const [start, end] of ranges) {
-    for (let minutes = start; minutes + step <= end; minutes += step) {
-      const iso = `${dateISO}T${toHHMM(minutes)}:00Z`;
-      if (Date.parse(iso) > now + 15 * 60_000) slots.push(iso);
-    }
-  }
-
-  const { results } = await env.DB.prepare(
-    "SELECT starts_at FROM bookings WHERE status = 'confirmed' AND starts_at LIKE ?",
-  )
-    .bind(`${dateISO}%`)
-    .all<{ starts_at: string }>();
-
-  const taken = new Set((results || []).map((row) => row.starts_at));
-  return slots.filter((slot) => !taken.has(slot));
-}
 
 export async function logTurn(
   env: Env,
@@ -86,63 +28,101 @@ export async function logTurn(
 export function buildFrontDeskTools(env: Env, sessionId: string) {
   return {
     get_business_info: tool({
-      description: "Return the business name, location, services, hours and FAQ. Use when asked about the business.",
+      description: "Return the business name, location, services, local timezone, hours and FAQ.",
       inputSchema: z.object({}),
       execute: async () => businessInfo(env),
     }),
 
+    list_services: tool({
+      description: "List bookable services with their local duration and staff availability.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const capacity = await readCapacity(env);
+        return {
+          timezone: capacity.timezone,
+          services: capacity.services.map((service) => ({
+            id: service.id,
+            name: service.name,
+            duration_minutes: service.duration_minutes,
+            staff_count: capacity.links.some((link) => link.service_id === service.id)
+              ? capacity.links.filter((link) => link.service_id === service.id).length
+              : capacity.staff.length,
+          })),
+        };
+      },
+    }),
+
     check_availability: tool({
       description:
-        "List genuinely open appointment times for a date. Always call this before offering or booking a time. Input date must be YYYY-MM-DD (UTC).",
+        "List genuinely open appointment times for a local date, staff member and service. Always call this before offering or booking a time. Dates are in the business's local timezone, not UTC.",
       inputSchema: z.object({
-        date: z.string().describe("Date in YYYY-MM-DD format"),
-        service: z.string().optional().describe("Service name, if the caller already chose one"),
+        date: z.string().optional().describe("Local date in YYYY-MM-DD format; omit for today"),
+        service: z.string().optional().describe("Service name or id"),
+        staff_id: z.string().optional().describe("Optional staff preference"),
       }),
-      execute: async ({ date }) => {
-        const slots = await availableSlots(env, date);
+      execute: async ({ date, service, staff_id }) => {
+        const result = await computeAvailability(env, { date, service, staffId: staff_id });
         return {
-          date,
-          timezone: "UTC (configure to business local time for production)",
-          available: slots,
-          readable: slots.map((slot) => slot.slice(11, 16)),
-          count: slots.length,
+          date: result.date,
+          timezone: result.timezone,
+          service: result.service.name,
+          duration_minutes: result.service.duration_minutes,
+          available: result.slots.map((slot) => slot.startsAt),
+          readable: result.slots.map((slot) => ({
+            time: slot.localTime,
+            staff: slot.staffName,
+            ambiguous: slot.ambiguous,
+          })),
+          count: result.slots.length,
+          note: result.slots.some((slot) => slot.ambiguous)
+            ? "Some times are ambiguous because clocks changed. Ask the caller which occurrence they mean."
+            : undefined,
         };
       },
     }),
 
     book_appointment: tool({
       description:
-        "Reserve an appointment. Call check_availability first. Requires the caller's name, phone, service, date (YYYY-MM-DD) and time (HH:MM).",
+        "Reserve an appointment for a returned slot. Requires name, phone, service and either a local date+time or the starts_at value from check_availability. Set require_payment when the caller wants to pay online.",
       inputSchema: z.object({
         customer_name: z.string().min(1),
         phone: z.string().min(3),
         service: z.string().min(1),
-        date: z.string().describe("YYYY-MM-DD"),
-        time: z.string().describe("HH:MM from check_availability readable slots"),
+        date: z.string().optional().describe("Local YYYY-MM-DD"),
+        time: z.string().optional().describe("Local HH:MM from check_availability"),
+        starts_at: z.string().optional().describe("Exact UTC starts_at from check_availability"),
+        staff_id: z.string().optional(),
         notes: z.string().optional(),
+        require_payment: z.boolean().optional(),
+        idempotency_key: z.string().optional(),
       }),
-      execute: async ({ customer_name, phone, service, date, time, notes }) => {
-        const startsAt = `${date}T${time.length === 5 ? time : time.slice(0, 5)}:00Z`;
-        const open = await availableSlots(env, date);
-        if (!open.includes(startsAt)) {
-          return {
-            ok: false,
-            error: "That time is no longer available. Call check_availability and offer another slot.",
-          };
-        }
-        const id = crypto.randomUUID();
-        await env.DB.prepare(
-          "INSERT INTO bookings (id, session_id, customer_name, phone, service, starts_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        )
-          .bind(id, sessionId, customer_name, phone, service, startsAt, notes || null)
-          .run();
+      execute: async (args) => {
+        const result = await reserveAppointment(env, {
+          sessionId,
+          customerName: args.customer_name,
+          phone: args.phone,
+          serviceName: args.service,
+          staffId: args.staff_id,
+          date: args.date,
+          time: args.time,
+          startsAt: args.starts_at,
+          notes: args.notes,
+          requirePayment: args.require_payment,
+          idempotencyKey: args.idempotency_key,
+        });
+        if (!result.ok) return { ok: false, error: result.error, suggested_slots: result.slots };
         return {
           ok: true,
-          confirmation: `${id.slice(0, 8).toUpperCase()}`,
-          starts_at: startsAt,
-          service,
-          customer_name,
-          message: "Appointment confirmed. Read the time back to the caller.",
+          confirmation: result.confirmation,
+          status: result.status,
+          starts_at: result.booking.starts_at,
+          local_time: result.booking.local_time,
+          timezone: env.BUSINESS_TIMEZONE || "UTC",
+          staff_id: result.booking.staff_id,
+          service: result.booking.service,
+          customer_name: result.booking.customer_name,
+          payment_link_sent: Boolean(result.checkoutUrl),
+          message: result.message,
         };
       },
     }),

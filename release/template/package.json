@@ -1,6 +1,6 @@
 {
   "name": "ai-front-desk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Always-on multilingual AI front desk: voice + chat receptionist that books appointments, built on Cloudflare Workers AI, Agents, AI Gateway and D1.",
@@ -9,8 +9,11 @@
     "dev": "npm run build:client && wrangler dev",
     "deploy": "npm run build:client && wrangler deploy",
     "typecheck": "tsc --noEmit",
+    "test": "node tests/run.mjs",
     "db:local": "wrangler d1 execute front-desk --local --file=./schema.sql",
-    "db:remote": "wrangler d1 execute front-desk --remote --file=./schema.sql"
+    "db:remote": "wrangler d1 execute front-desk --remote --file=./schema.sql",
+    "db:migrate:local": "wrangler d1 migrations apply front-desk --local",
+    "db:migrate:remote": "wrangler d1 migrations apply front-desk --remote"
   },
   "dependencies": {
     "@ai-sdk/provider": "^4.0.0",

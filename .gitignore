@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+wrangler.jsonc
+*.token
+*.pem
+.DS_Store
+.agents/
+release/*.zip

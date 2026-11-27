@@ -1,0 +1,27 @@
+{
+  "name": "ai-front-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Always-on multilingual AI front desk: voice + chat receptionist that books appointments, built on Cloudflare Workers AI, Agents, AI Gateway and D1.",
+  "scripts": {
+    "build:client": "esbuild src/client.js --bundle --format=esm --platform=browser --target=es2022 --outfile=public/app.js --log-level=warning",
+    "dev": "npm run build:client && wrangler dev",
+    "deploy": "npm run build:client && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "db:local": "wrangler d1 execute front-desk --local --file=./schema.sql",
+    "db:remote": "wrangler d1 execute front-desk --remote --file=./schema.sql"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "^4.0.0",
+    "agents": "^0.34.1",
+    "ai": "^7.0.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261127.1",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.0.0"
+  }
+}

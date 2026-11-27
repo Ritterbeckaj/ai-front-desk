@@ -1,0 +1,60 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ai-front-desk",
+  "main": "src/server.ts",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Serve the browser demo + admin dashboard as static assets.
+  // run_worker_first lets the Worker own /api/* and the Agent WebSocket routes.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+
+  "ai": {
+    "binding": "AI"
+  },
+
+  // Create with: npx wrangler d1 create front-desk
+  // Paste the returned database_id below, then run: npm run db:local && npm run db:remote
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "front-desk",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "FRONT_DESK",
+        "class_name": "FrontDeskAgent"
+      }
+    ]
+  },
+
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["FrontDeskAgent"]
+    }
+  ],
+
+  // White-label these per client. No code change needed to onboard a new business.
+  "vars": {
+    "BUSINESS_NAME": "Northside Dental",
+    "BUSINESS_CITY": "Austin, TX",
+    "BUSINESS_HOURS": "Mon-Fri 09:00-17:00; Sat 09:00-13:00",
+    "BUSINESS_SERVICES": "cleaning, checkup, whitening, emergency repair",
+    "BUSINESS_FAQ": "We are at 12 Main Street. Parking is free. Most insurance plans accepted. Emergency calls are answered 24/7.",
+    "SLOT_MINUTES": "30",
+    "MODEL_ID": "@cf/zai-org/glm-4.7-flash",
+    "GATEWAY_ID": "default"
+  }
+
+  // Set a real secret with: npx wrangler secret put ADMIN_TOKEN
+  // If set, /api/bookings and /api/turns require Authorization: Bearer <ADMIN_TOKEN>.
+}

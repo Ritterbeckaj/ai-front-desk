@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Front Desk · Admin</title>
+  <style>
+    :root { color-scheme: light dark; font-family: ui-sans-serif, system-ui, sans-serif; }
+    body { margin: 0; background: #0e1116; color: #e8edf5; }
+    main { max-width: 1100px; margin: 0 auto; padding: 36px 20px 64px; }
+    h1 { font-size: 1.6rem; margin: 0 0 4px; }
+    h2 { font-size: 1.05rem; margin: 0 0 12px; }
+    .sub { color: #9aa7b8; margin: 0 0 22px; font-size: .9rem; }
+    .panel { background: #161b23; border: 1px solid #28303d; border-radius: 14px; padding: 18px; margin-bottom: 18px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, button { font: inherit; border-radius: 9px; border: 1px solid #394452; padding: 8px 12px; background: #202936; color: inherit; }
+    button { cursor: pointer; }
+    button.primary { background: #3b82f6; border-color: #3b82f6; color: white; }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #28303d; vertical-align: top; }
+    th { color: #9aa7b8; font-weight: 600; }
+    .err { color: #f87171; }
+    .empty { color: #7f8da0; }
+    a { color: #7dd3fc; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>AI Front Desk · Admin</h1>
+  <p class="sub">Set the admin secret to view these endpoints. In demo mode (no <code>ADMIN_TOKEN</code>) any caller can read them.</p>
+
+  <section class="panel">
+    <div class="row">
+      <input id="token" type="password" placeholder="ADMIN_TOKEN (optional in demo)" style="width:280px" />
+      <button id="load" class="primary">Refresh</button>
+      <span id="err" class="err"></span>
+    </div>
+  </section>
+
+  <section class="panel"><h2>Bookings</h2><div id="bookings" class="empty">No data loaded</div></section>
+  <section class="panel"><h2>Callback requests</h2><div id="escalations" class="empty">No data loaded</div></section>
+  <section class="panel"><h2>Recent turns</h2><div id="turns" class="empty">No data loaded</div></section>
+
+  <p class="sub"><a href="/">Back to front desk</a></p>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const token = () => $("token").value.trim();
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+
+  function table(rows, cols) {
+    if (!rows.length) return '<div class="empty">Empty</div>';
+    return '<table><thead><tr>' + cols.map((c) => `<th>${esc(c[1])}</th>`).join("") +
+      '</tr></thead><tbody>' + rows.map((r) => '<tr>' + cols.map((c) => `<td>${esc(r[c[0]])}</td>`).join("") + '</tr>').join("") +
+      '</tbody></table>';
+  }
+
+  async function get(path) {
+    const headers = token() ? { authorization: `Bearer ${token()}` } : {};
+    const response = await fetch(path, { headers });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    return data;
+  }
+
+  $("load").addEventListener("click", async () => {
+    $("err").textContent = "";
+    try {
+      const [b, e, t] = await Promise.all([
+        get("/api/bookings"),
+        get("/api/escalations"),
+        get("/api/turns?limit=100"),
+      ]);
+      $("bookings").className = "";
+      $("bookings").innerHTML = table(b.bookings || [], [["created_at","Created"],["customer_name","Customer"],["phone","Phone"],["service","Service"],["starts_at","Starts (UTC)"],["status","Status"]]);
+      $("escalations").className = "";
+      $("escalations").innerHTML = table(e.escalations || [], [["created_at","Created"],["reason","Reason"],["phone","Phone"],["status","Status"]]);
+      $("turns").className = "";
+      $("turns").innerHTML = table(t.turns || [], [["created_at","Created"],["channel","Channel"],["role","Role"],["content","Content"],["log_id","Gateway log"]]);
+    } catch (err) {
+      $("err").textContent = String(err);
+    }
+  });
+</script>
+</body>
+</html>
